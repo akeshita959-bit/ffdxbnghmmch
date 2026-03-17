@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dice RPG - Balanced Quest</title>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; padding: 0; min-height: 100vh; background: #263238; display: flex; justify-content: center; align-items: center; font-family: sans-serif; }
+        #game { width: 95%; max-width: 380px; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+        #header { height: 40px; display: flex; justify-content: space-between; align-items: center; padding: 0 15px; background: #37474f; color: #fff; font-size: 12px; font-weight: bold; }
+        #stage { position: relative; height: 160px; background: linear-gradient(#4fc3f7 60%, #8bc34a 60%); border-bottom: 4px solid #fff; }
+        .unit { position: absolute; bottom: 10px; font-size: 50px; transition: 0.2s; }
+        #player { left: 20px; }
+        #enemy { right: 20px; }
+        #mushroom { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 70px; cursor: pointer; display: none; z-index: 100; }
+        #ui { padding: 15px; display: flex; flex-direction: column; align-items: center; }
+        .hp-row { width: 100%; display: flex; justify-content: space-between; margin-bottom: 5px; }
+        .hp-box { width: 46%; }
+        .hp-bg { width: 100%; height: 12px; background: #eee; border-radius: 6px; overflow: hidden; border: 1px solid #ccc; }
+        .hp-bar { height: 100%; width: 100%; transition: 0.3s; }
+        #msg { font-size: 18px; font-weight: bold; color: #d32f2f; height: 24px; margin: 5px 0; }
+        #sub { font-size: 12px; color: #e91e63; height: 16px; font-weight: bold; }
+        #dice-box { width: 100%; height: 70px; display: flex; justify-content: center; align-items: center; gap: 10px; background: #eceff1; border-radius: 10px; margin: 8px 0; border: 2px solid #cfd8dc; }
+        .d-val { width: 50px; height: 50px; background: #fff; border: 3px solid #333; border-radius: 8px; font-size: 28px; font-weight: bold; display: none; align-items: center; justify-content: center; }
+        #skin-box { margin-bottom: 10px; text-align: center; }
+        #skin-btn { padding: 4px 12px; font-size: 11px; background: #00acc1; color: #fff; border: none; border-radius: 12px; cursor: pointer; }
+        #skin-btn:disabled { background: #ccc; }
+        #btn { width: 100%; height: 70px; background: #ffc107; color: #333; border: none; border-radius: 15px; font-size: 24px; font-weight: bold; box-shadow: 0 6px #ffa000; cursor: pointer; }
+        #btn:active { transform: translateY(3px); box-shadow: 0 2px #ffa000; }
+        #btn:disabled { background: #ccc; box-shadow: none; color: #888; }
+    </style>
+</head>
+<body>
+    <div id="game">
+        <div id="header">
+            <div id="ph">PHASE 1/5</div>
+            <div><span id="bt" style="margin-right:8px;">👑 0</span><span id="kl">🏆 0</span></div>
+        </div>
+        <div id="stage">
+            <div id="player" class="unit">👤</div>
+            <div id="enemy" class="unit">👾</div>
+            <div id="mushroom" onclick="eat()">🍄</div>
+        </div>
+        <div id="ui">
+            <div class="hp-row">
+                <div class="hp-box">
+                    <div class="hp-bg"><div id="p-bar" class="hp-bar" style="background:#4caf50;"></div></div>
+                    <div style="font-size:10px; font-weight:bold;">YOU: <span id="p-hp">10</span></div>
+                </div>
+                <div class="hp-box">
+                    <div class="hp-bg"><div id="e-bar" class="hp-bar" style="background:#f44336;"></div></div>
+                    <div style="font-size:10px; font-weight:bold;"><span id="e-nm">敵</span>: <span id="e-hp">10</span></div>
+                </div>
+            </div>
+            <div id="msg">READY</div>
+            <div id="sub"></div>
+            <div id="dice-box">
+                <div id="d1" class="d-val"></div>
+                <div id="d2" class="d-val"></div>
+                <div id="wait" style="font-size:12px; color:#607d8b;">WAITING ROLL...</div>
+            </div>
+            <div id="skin-box">
+                <button id="skin-btn" onclick="nextSkin()">SKIN CHANGE</button>
+                <div id="skin-txt" style="font-size:9px; color:#999; margin-top:2px;">👤 新人</div>
+            </div>
+            <button id="btn" onclick="go()">🎲 ROLL</button>
+        </div>
+    </div>
+
+<script>
+    let php=10, ehp=10, eMax=10, wins=0, phase=1, sIdx=0, best=parseInt(localStorage.getItem('drBest'))||0;
+    let pDbl=false, eDbl=false, ePool=[1,2,3];
+
+    const group1 = [
+        {e:"👾", n:"スライム", d:[1,2,3]},
+        {e:"🧟‍♂️", n:"ゾンビ", d:[1,2,4]},
+        {e:"🤖", n:"ロボ", d:[1,2,5]}
+    ];
+    const group2 = [
+        {e:"🧌", n:"トロール", d:[1,3,4]},
+        {e:"🧜‍♀️", n:"マーメイド", d:[1,3,5]},
+        {e:"🧚‍♀️", n:"フェアリー", d:[1,3,6]}
+    ];
+    const skins = [
+        {t:0, e:"👤", n:"新人"},
+        {t:5, e:"🥷", n:"忍者"},
+        {t:15, e:"🧙‍♂️", n:"魔術師"},
+        {t:30, e:"🧛", n:"吸血鬼"},
+        {t:100, e:"👑", n:"勇者"}
+    ];
+
+    function ui() {
+        document.getElementById('p-bar').style.width = php * 10 + "%";
+        document.getElementById('e-bar').style.width = (ehp / eMax * 100) + "%";
+        document.getElementById('p-hp').innerText = php;
+        document.getElementById('e-hp').innerText = ehp;
+        document.getElementById('bt').innerText = "👑 " + best;
+        document.getElementById('kl').innerText = "🏆 " + wins;
+        document.getElementById('ph').innerText = "PHASE " + phase + "/5";
+        document.getElementById('player').innerText = skins[sIdx].e;
+        document.getElementById('skin-txt').innerText = skins[sIdx].e + " " + skins[sIdx].n;
+        document.getElementById('skin-btn').disabled = (best < 5);
+    }
+
+    function spawn() {
+        php = 10;
+        const eLabel = document.getElementById('e-nm');
+        const eSprite = document.getElementById('enemy');
+        
+        if(phase === 5) {
+            eSprite.innerText = "🐉";
+            eLabel.innerText = "BOSS";
+            eMax = 12; // 🐉 12に下方修正
+            ePool = [1,4,5,6];
+        } else {
+            let pool = (phase >= 3) ? group1.concat(group2) : group1;
+            let m = pool[Math.floor(Math.random() * pool.length)];
+            eSprite.innerText = m.e;
+            eLabel.innerText = m.n;
+            eMax = (phase >= 3) ? 8 : 6; // フェーズ3,4は8 / フェーズ1,2は6
+            ePool = m.d;
+        }
+        ehp = eMax; ui(); ready();
+    }
+
+    function go() {
+        const btn = document.getElementById('btn');
+        if(btn.disabled) return;
+        btn.disabled = true;
+        document.getElementById('wait').style.display = 'none';
+        document.getElementById('sub').innerText = "";
+        
+        rollEffect(true, (pVal) => {
+            hitAnim('player', pVal, () => {
+                ehp = Math.max(0, ehp - pVal); ui();
+                if(ehp <= 0) {
+                    document.getElementById('msg').innerText = "VICTORY!";
+                    document.getElementById('mushroom').style.display = 'block';
+                } else {
+                    setTimeout(() => {
+                        rollEffect(false, (eVal) => {
+                            hitAnim('enemy', eVal, () => {
+                                php = Math.max(0, php - eVal); ui();
+                                if(php <= 0) { alert("LOSE... Score: " + wins); location.reload(); }
+                                else { ready(); }
+                            });
+                        });
+                    }, 500);
+                }
+            });
+        });
+    }
+
+    function rollEffect(isP, cb) {
+        const d1 = document.getElementById('d1'), d2 = document.getElementById('d2');
+        const isD = isP ? pDbl : eDbl;
+        const pool = isP ? [1,2,3,4,5,6] : ePool;
+        d1.style.display = 'flex';
+        d2.style.display = isD ? 'flex' : 'none';
+        let count = 0;
+        let t = setInterval(() => {
+            d1.innerText = pool[Math.floor(Math.random() * pool.length)];
+            if(isD) d2.innerText = pool[Math.floor(Math.random() * pool.length)];
+            if(count++ > 10) {
+                clearInterval(t);
+                let r1 = pool[Math.floor(Math.random() * pool.length)];
+                let r2 = isD ? pool[Math.floor(Math.random() * pool.length)] : 0;
+                d1.innerText = r1; if(isD) d2.innerText = r2;
+                setTimeout(() => cb(r1 + r2), 300);
+            }
+        }, 40);
+    }
+
+    function hitAnim(who, v, cb) {
+        const el = document.getElementById(who);
+        document.getElementById('msg').innerText = v + " DMG!";
+        el.style.transform = `translateX(${who === 'player' ? 60 : -60}px)`;
+        setTimeout(() => { el.style.transform = 'none'; cb(); }, 200);
+    }
+
+    function eat() {
+        wins++; if(wins > best) { best = wins; localStorage.setItem('drBest', best); }
+        document.getElementById('mushroom').style.display = 'none';
+        phase = (phase === 5) ? 1 : phase + 1;
+        spawn();
+    }
+
+    function ready() {
+        pDbl = Math.random() < 0.2;
+        eDbl = (phase === 5) ? Math.random() < 0.4 : Math.random() < 0.15;
+        document.getElementById('sub').innerText = pDbl ? "✨YOU DBL!" : (eDbl ? "⚠️ENE DBL!" : "");
+        document.getElementById('d1').style.display = 'none';
+        document.getElementById('d2').style.display = 'none';
+        document.getElementById('wait').style.display = 'block';
+        document.getElementById('btn').disabled = false;
+        document.getElementById('msg').innerText = "READY";
+    }
+
+    function nextSkin() {
+        let unlocked = skins.filter(s => best >= s.t);
+        sIdx = (sIdx + 1) % unlocked.length;
+        ui();
+    }
+
+    spawn();
+
+    function ready() {
+        // プレイヤーのダブル確率（20%）
+        pDbl = Math.random() < 0.2;
+        
+        // 敵のダブル確率設定
+        if (phase === 5) {
+            // ドラゴン（BOSS）のダブル確率を大幅に下方修正（10%）
+            eDbl = Math.random() < 0.1;
+        } else {
+            // 通常の敵（15%）
+            eDbl = Math.random() < 0.15;
+        }
+        
+        document.getElementById('sub').innerText = pDbl ? "✨YOU DBL!" : (eDbl ? "⚠️ENE DBL!" : "");
+        document.getElementById('d1').style.display = 'none';
+        document.getElementById('d2').style.display = 'none';
+        document.getElementById('wait').style.display = 'block';
+        document.getElementById('btn').disabled = false;
+        document.getElementById('msg').innerText = "READY";
+    }
+</script>
+</body>
+</html>
